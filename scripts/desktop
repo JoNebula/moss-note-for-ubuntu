@@ -10,7 +10,7 @@ Type=Application
 Name=MOSS Note for Ubuntu
 Exec="$PWD/scripts/desktop"
 Icon=$PWD/static/moss-note.svg
-Categories=AudioVideo;Office;
+Categories=AudioVideo;Audio;
 Terminal=false
 DESKTOP
     exit 0

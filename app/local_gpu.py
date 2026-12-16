@@ -64,7 +64,7 @@ async def serve(key, url, name):
     finally:
         state='GPU 메모리 정리 중'
         with suppress(ProcessLookupError):
-            os.killpg(proc.pid,signal.SIGTERM)
+            proc.terminate()  # Let vLLM shut down its workers before killing stragglers.
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(proc.wait(),15)
         with suppress(ProcessLookupError):

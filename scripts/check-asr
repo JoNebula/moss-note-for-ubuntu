@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Use the same launcher as the desktop app, on a separate localhost port.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source local-env
+set -a
+source .env
+set +a
+export MOSS_ENV_FILE=/dev/null MOSS_VLLM_PORT=18764
+export MOSS_VLLM_URL=http://127.0.0.1:18764/v1
+export MOSS_ASR_PROFILE="${1:-$MOSS_ASR_PROFILE}"
+export PYTHONPATH="$PWD"
+exec .venv/bin/python - <<'PY'
+import asyncio
+import io
+import os
+from pathlib import Path
+import socket
+import subprocess
+from time import monotonic
+import wave
+
+import httpx
+from app import local_gpu
+
+async def check():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 18764))
+    free = int(subprocess.check_output([
+        "nvidia-smi", "-i", "0", "--query-gpu=memory.free", "--format=csv,noheader,nounits"
+    ]))
+    profile = os.environ["MOSS_ASR_PROFILE"]
+    minimum = 25500 if profile == "dflash2" else 20500
+    if free < minimum:
+        raise SystemExit(f"Need {minimum} MiB free, found {free} MiB. No service stopped.")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as f:
+        f.setparams((1, 2, 16000, 0, "NONE", ""))
+        f.writeframes(bytes(64000))
+    url = os.environ["MOSS_VLLM_URL"]
+    started = monotonic()
+    async with local_gpu.serve("vllm", url, "moss-mtd"):
+        ready = monotonic()
+        async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
+            response = await client.post(
+                url + "/audio/transcriptions",
+                files={"file": ("silence.wav", buf.getvalue(), "audio/wav")},
+                data={"model": "moss-mtd", "temperature": "0", "max_completion_tokens": "32"},
+            )
+            response.raise_for_status()
+            if "text" not in response.json():
+                raise RuntimeError("Missing transcription field")
+        log = Path("logs/vllm.log").read_text(errors="replace")
+        if profile == "dflash2" and not all(marker in log for marker in (
+            "Capturing dflash2 CUDA graphs", "FLASHINFER", "kv_cache_dtype=torch.bfloat16"
+        )):
+            raise RuntimeError("DFlash2 profile not confirmed. Inspect logs/vllm.log.")
+        print(f"{profile} OK. Startup {ready-started:.1f}s, silent WAV {monotonic()-ready:.1f}s")
+
+asyncio.run(check())
+PY
