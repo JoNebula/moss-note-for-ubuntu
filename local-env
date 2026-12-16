@@ -1,0 +1,5 @@
+export HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 OMP_NUM_THREADS=6
+export CUDA_HOME="$PWD/.venv-vllm/lib/python3.12/site-packages/nvidia/cu13"
+export PATH="$PWD/.venv-vllm/bin:$CUDA_HOME/bin:$HOME/.local/bin:$PATH"
+export LIBRARY_PATH="$CUDA_HOME/lib:${LIBRARY_PATH:-}"
+export MAX_JOBS=5

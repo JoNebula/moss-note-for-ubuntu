@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f7f2" />
+    <title>MOSS Note</title>
+    <link rel="icon" href="/moss-note.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css?v=summary4" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </span>
+          <span>MOSS <b>NOTE</b></span>
+        </div>
+
+        <button class="new-note" id="open-upload">
+          <span>＋</span> 새 노트 만들기
+        </button>
+
+        <label class="search-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.35-4.35m2.35-5.15a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" /></svg>
+          <input id="note-search" type="search" placeholder="노트 검색" />
+        </label>
+
+        <div class="side-label"><span>내 노트</span><span id="note-count">0</span></div>
+        <div class="note-list" id="note-list"></div>
+
+        <div class="server-state" id="server-state">
+          <span class="state-dot"></span>
+          <div><b>모델 확인 중</b><small>Ubuntu</small></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <section class="welcome" id="welcome">
+          <div class="welcome-orbit"><span></span><i></i><i></i><i></i></div>
+          <p class="eyebrow">PRIVATE · LOCAL · FAST</p>
+          <h1>말하는 순간을<br /><em>기록으로.</em></h1>
+          <p>회의, 인터뷰, 강의를 올리면 화자와 시간을 구분해<br />검색하고 다듬을 수 있는 노트로 바꿉니다.</p>
+          <button class="primary-action" id="welcome-upload">첫 녹음 올리기 <span>→</span></button>
+          <div class="feature-row">
+            <span>50+ 언어</span><i></i><span>화자 분리</span><i></i><span>45분 초과 시 자동 분할</span><i></i><span>로컬 처리</span>
+          </div>
+        </section>
+
+        <section class="workspace hidden" id="workspace">
+          <header class="workspace-header">
+            <div>
+              <input class="note-title" id="note-title" maxlength="200" aria-label="노트 제목" />
+              <div class="note-meta" id="note-meta"></div>
+            </div>
+            <div class="header-actions">
+              <div class="export-menu">
+                <button class="ghost-button" id="export-toggle">내보내기 <span>⌄</span></button>
+                <div class="export-options" id="export-options">
+                  <button data-format="txt">텍스트 (.txt)</button>
+                  <button data-format="srt">자막 (.srt)</button>
+                  <button data-format="vtt">웹 자막 (.vtt)</button>
+                  <button data-format="json">데이터 (.json)</button>
+                </div>
+              </div>
+              <button class="icon-button danger" id="delete-note" aria-label="노트 삭제">⌫</button>
+            </div>
+          </header>
+
+          <div class="processing-card hidden" id="processing-card">
+            <div class="processing-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="asr-body">
+              <div class="asr-heading"><b id="processing-title">음성을 준비하고 있어요</b><strong id="asr-percent"></strong></div>
+              <div id="asr-meter" class="hidden">
+                <div class="asr-track" role="progressbar" aria-label="전체 전사 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+                <div class="asr-times"><span id="asr-elapsed"></span><span id="asr-eta"></span></div>
+              </div>
+              <p id="processing-copy"></p>
+            </div>
+          </div>
+
+          <div class="editor hidden" id="editor">
+            <div class="player-card">
+              <audio id="media-player" controls preload="metadata"></audio>
+              <div class="player-info">
+                <span class="file-pill" id="file-pill"></span>
+                <span id="duration-label"></span>
+              </div>
+            </div>
+
+            <div class="correction-card" id="correction-card">
+              <div class="correction-copy">
+                <div><span class="ai-mark">AI</span><b>교정 및 요약</b><strong id="ai-percent"></strong></div>
+                <fieldset id="ai-options">
+                  <legend>교정 및 요약 설정</legend>
+                  <div class="ai-options-grid">
+                    <label>AI 모델<select id="ai-model">
+                      <optgroup label="이 컴퓨터">
+                        <option value="q4">Qwen4 · Q4 (Basalt)</option>
+                        <option value="fp8">Qwen4 · FP8</option>
+                      </optgroup>
+                      <optgroup label="외부 CLI">
+                        <option value="codex">GPT-6.2-Sol · Codex</option>
+                        <option value="claude">Claude CLI</option>
+                        <option value="gemini">Gemini CLI</option>
+                      </optgroup>
+                    </select></label>
+                    <label id="ai-mode-label" class="hidden"><span>모델 설정</span><select id="ai-mode"></select></label>
+                    <label>한 번에 교정<select id="ai-batch"><option value="12">12개 발화</option><option value="24">24개 발화</option><option value="48" selected>48개 발화</option></select></label>
+                    <label>앞뒤 문맥<select id="ai-context"><option value="0">없음</option><option value="6">각 6개</option><option value="12" selected>각 12개</option><option value="24">각 24개</option></select></label>
+                  </div>
+                  <label class="follow-summary"><input type="checkbox" id="auto-summary">교정 후 같은 모델로 자동 요약</label>
+                  <p id="ai-disclosure"></p>
+                </fieldset>
+                <p id="correction-copy">기술 용어와 오탈자를 교정하고 원본을 보존합니다.</p>
+                <div class="correction-progress hidden" id="correction-progress" role="progressbar" aria-label="AI 교정 진행률" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+                <div class="asr-times hidden" id="ai-times"><span id="ai-elapsed"></span><span id="ai-eta"></span></div>
+                <div class="correction-chunks hidden" id="correction-chunks"></div>
+              </div>
+              <div class="ai-actions">
+                <button class="correction-button" id="start-correction">AI 교정 시작</button>
+                <button class="correction-button" id="start-summary">요약만 실행</button>
+              </div>
+            </div>
+
+            <section id="summary-box" class="hidden">
+              <div class="sum-head"><b>AI 요약</b><span id="sum-label"></span><button id="sum-copy" type="button">복사</button><button id="sum-download" type="button">TXT 저장</button></div>
+              <div role="status" id="sum-state"></div>
+              <div id="sum-content"></div>
+            </section>
+            <div class="transcript-views" id="transcript-views">
+              <button class="active" data-transcript-view="edited">편집본</button>
+              <button data-transcript-view="corrected">AI 교정본</button>
+              <button data-transcript-view="diff">변경 비교</button>
+            </div>
+
+            <div class="editor-toolbar">
+              <label class="transcript-search">
+                <svg viewBox="0 0 24 24"><path d="m21 21-4.35-4.35m2.35-5.15a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Z" /></svg>
+                <input id="transcript-search" type="search" placeholder="내용 검색" />
+              </label>
+              <span id="segment-count"></span>
+              <span class="save-state" id="save-state">저장됨</span>
+            </div>
+
+            <div class="chunk-notice hidden" id="chunk-notice"></div>
+            <div class="speaker-panel" id="speaker-panel"></div>
+            <div class="segments" id="segments"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="upload-dialog">
+      <form id="upload-form">
+        <div class="dialog-head">
+          <div><p class="eyebrow">NEW TRANSCRIPT</p><h2>새 노트 만들기</h2></div>
+          <button type="button" class="dialog-close" id="close-upload">×</button>
+        </div>
+        <label class="drop-zone" id="drop-zone">
+          <input id="audio-file" name="file" type="file" accept="audio/*,video/*" required />
+          <span class="upload-icon">↥</span>
+          <b id="drop-title">음성 또는 영상 파일을 놓으세요</b>
+          <small id="drop-copy">MP3, WAV, M4A, MP4 등 · 45분 초과 시 자동 분할 · 최대 5GB</small>
+        </label>
+        <label class="field"><span>노트 제목 <small>선택</small></span><input name="title" placeholder="파일명으로 자동 생성" maxlength="200" /></label>
+        <div class="field-row">
+          <label class="field"><span>주 언어</span><select name="language"><option value="ko">한국어</option><option value="en">English</option><option value="ja">日本語</option><option value="zh">中文</option><option value="">자동 감지</option></select></label>
+          <label class="field"><span>중요 단어 <small>선택</small></span><input name="hotwords" placeholder="프로젝트명, 이름" /></label>
+        </div>
+        <label class="field"><span>전사 후 자동 작업</span><select id="upload-action" name="action">
+          <option value="none" selected>전사만</option><option value="summary">전사 → 요약</option>
+          <option value="correct_summary">전사 → 교정 → 요약</option>
+        </select></label>
+        <div class="field-row" id="upload-ai">
+          <label class="field"><span>AI 모델</span><select id="upload-model" name="model"></select></label>
+          <label class="field hidden" id="upload-mode-label"><span>모델 설정</span><select id="upload-mode" name="mode"></select></label>
+        </div>
+        <p class="privacy-note" id="upload-privacy"></p>
+        <button class="submit-upload" type="submit">전사 시작하기 <span>→</span></button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status"></div>
+    <script src="/app.js?v=summary4" defer></script>
+  </body>
+</html>

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ ${1:-} == --register ]]; then
+    dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$dest"
+    cat > "$dest/moss-note-for-ubuntu.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=MOSS Note for Ubuntu
+Exec="$PWD/scripts/desktop"
+Icon=$PWD/static/moss-note.svg
+Categories=AudioVideo;Office;
+Terminal=false
+DESKTOP
+    exit 0
+fi
+source .env
+if [[ ${1:-} == server ]]; then
+    source local-env
+    exec scripts/run-app.sh
+fi
+unit=moss-note-for-ubuntu.service
+url="http://127.0.0.1:$MOSS_APP_PORT"
+if ! systemctl --user is-active -q "$unit"; then
+    systemd-run --user --collect --unit="$unit" "$PWD/scripts/desktop" server
+fi
+for i in {1..80}; do
+    if systemctl --user is-active -q "$unit" && wget -T 1 -t 1 -qO- "$url/healthz" | grep -q '"ok":true'; then
+        for browser in google-chrome chromium chromium-browser; do
+            if command -v "$browser" >/dev/null; then
+                exec "$browser" --app="$url/" --class=MossNote --no-first-run --no-default-browser-check
+            fi
+        done
+        exec xdg-open "$url/"
+    fi
+    sleep .25
+done
+echo 'See journalctl --user -u moss-note-for-ubuntu.service' >&2
+exit 1

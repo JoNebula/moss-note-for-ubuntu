@@ -1,0 +1,34 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+source local-env
+source "${MOSS_ENV_FILE:-.env}"
+if [[ "$1" == vllm ]]; then
+ # Keep the MOSS weights and KV in BF16. Only capture single-request decode.
+ options=(-cc.mode=none -cc.cudagraph_mode=FULL_DECODE_ONLY '-cc.decode_cudagraph_capture_request_sizes=[1]')
+ case "${MOSS_ASR_PROFILE:-graph}" in
+   eager) options=(--enforce-eager) ;;
+   graph) ;;
+   dflash2)
+     draft="$PWD/models/moss-dflash2-full"
+     free=$(nvidia-smi -i 0 --query-gpu=memory.free --format=csv,noheader,nounits || true)
+     if [[ "$free" =~ ^[0-9]+$ && "$free" -ge 25500 && -s "$draft/model.safetensors" && -s "$draft/config.json" ]] && grep -q SupportsEagle3 .venv-vllm/lib/python3.12/site-packages/vllm/model_executor/models/moss_transcribe_diarize.py; then
+       export MOSS_RUNTIME_GPU_FRACTION=0.76
+       spec=$(printf '{"method":"dflash","model":"%s","num_speculative_tokens":7}' "$draft")
+       options+=(--attention-backend FLASHINFER --speculative-config "$spec")
+     else
+       echo 'MOSS DFlash2 unavailable, using BF16 CUDA graphs' >&2
+     fi ;;
+
+   flashinfer) options+=(--attention-backend FLASHINFER) ;;
+   *) echo 'Unknown MOSS_ASR_PROFILE' >&2; exit 2 ;;
+ esac
+ exec scripts/run-vllm.sh --dtype bfloat16 --max-model-len 98304 --disable-flashinfer-autotune "${options[@]}"
+fi
+exec .venv-vllm/bin/vllm serve "$PWD/models/Qwen4-35B-A3B-FP8" \
+ --host 127.0.0.1 --port "$QWEN_VLLM_PORT" --served-model-name "$QWEN_MODEL_NAME" \
+ --language-model-only --trust-remote-code --max-model-len "$QWEN_MAX_MODEL_LEN" \
+ --gpu-memory-utilization "$QWEN_GPU_MEMORY_UTILIZATION" --max-num-seqs 1 \
+ --enforce-eager --max-num-batched-tokens 1024 --disable-flashinfer-autotune \
+ --engram-config '{"cpu_offload":true,"dp_shared_memory":false}' --cpu-offload-gb "${QWEN_OFFLOAD:-12}" --cpu-offload-params experts --reasoning-parser qwen4 \
+ --default-chat-template-kwargs '{"enable_thinking":false}'
