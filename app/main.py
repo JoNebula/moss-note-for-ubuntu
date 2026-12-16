@@ -36,12 +36,10 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 STATIC_DIR = ROOT / "static"
 VLLM_URL = os.getenv("MOSS_VLLM_URL", "http://127.0.0.1:8001/v1").rstrip("/")
 MODEL_NAME = os.getenv("MOSS_MODEL_NAME", "moss-mtd")
-QWEN_VLLM_URL = os.getenv("QWEN_VLLM_URL", "http://127.0.0.1:8002/v1").rstrip("/")
-QWEN_MODEL_NAME = os.getenv("QWEN_MODEL_NAME", "qwen3.8-27b")
 Q4_NAME = "Qwen4-35B-A3B-NVFP4"
 Q4_URL = "http://127.0.0.1:18081/v1"
-Q4_ENABLED = os.getenv("MOSS_Q4") == "1"
-QWEN_REQUIRED = os.getenv("MOSS_REQUIRE_QWEN", "true").lower() not in {
+Q4_ENABLED = os.getenv("MOSS_Q4", "1") == "1"
+QWEN_REQUIRED = os.getenv("MOSS_REQUIRE_QWEN", "false").lower() not in {
     "0",
     "false",
     "no",
@@ -471,8 +469,8 @@ def selected_model(model, mode, request):
         if not providers.EXTERNAL[model].is_file() or mode not in providers.MODES[model]:
             raise HTTPException(400, "CLI 설치 또는 모델 설정을 확인하세요.")
         return providers.description(model, mode)
-    if model == "fp8" or (model == "q4" and Q4_ENABLED):
-        return Q4_NAME if model == "q4" else QWEN_MODEL_NAME
+    if model == "q4" and Q4_ENABLED:
+        return Q4_NAME
     raise HTTPException(400, "사용할 수 없는 모델입니다.")
 
 
@@ -488,10 +486,9 @@ async def run_summary(note_id, reuse=False):
         corrected = note["summary_source"] == "corrected"
         segments = note["corrected_segments" if corrected else "segments"]
         external = provider in providers.EXTERNAL
-        q4 = provider == "q4"
-        name = providers.description(provider, mode) if external else (Q4_NAME if q4 else QWEN_MODEL_NAME)
-        url = Q4_URL if q4 else QWEN_VLLM_URL
-        runtime = nullcontext() if external or reuse else local_gpu.use("q4" if q4 else "qwen", url, name)
+        name = providers.description(provider, mode) if external else Q4_NAME
+        url = Q4_URL
+        runtime = nullcontext() if external or reuse else local_gpu.use("q4", url, name)
         def report(done, total):
             STORE.update(note_id, summary_done=done, summary_total=total)
         async with runtime, httpx.AsyncClient(timeout=600, trust_env=False) as client:
@@ -510,11 +507,10 @@ async def postprocess_transcript(note_id: str) -> None:
         and note["correction_partial"]
         and note["correction_total_windows"]
     )
-    provider = note.get("correction_provider") or "fp8"
+    provider = note.get("correction_provider") or "q4"
     external = provider in providers.EXTERNAL
-    use_q4 = provider == "q4"
-    model = note["correction_model"] if external else (Q4_NAME if use_q4 else QWEN_MODEL_NAME)
-    url = Q4_URL if use_q4 else QWEN_VLLM_URL
+    model = note["correction_model"] if external else Q4_NAME
+    url = Q4_URL
     source_segments = [
         {**segment}
         for segment in (
@@ -544,7 +540,7 @@ async def postprocess_transcript(note_id: str) -> None:
     tracker = progress.corrections[note_id] = progress.CorrectionProgress(windows, processed_windows)
     try:
         timeout = httpx.Timeout(connect=30, read=60 * 60, write=60, pool=30)
-        runtime = nullcontext() if external else local_gpu.use("q4" if use_q4 else "qwen", url, model)
+        runtime = nullcontext() if external else local_gpu.use("q4", url, model)
         async with runtime, httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             for index, window in enumerate(
                 windows[processed_windows:], start=processed_windows + 1
@@ -582,7 +578,7 @@ async def postprocess_transcript(note_id: str) -> None:
     except Exception as error:
         detail = str(error)
         if isinstance(error, httpx.HTTPStatusError):
-            detail = f"Qwen vLLM {error.response.status_code}: {error.response.text[:1000]}"
+            detail = f"Basalt Q4 {error.response.status_code}: {error.response.text[:1000]}"
         STORE.update(note_id, correction_status="error", correction_error=detail)
     finally:
         progress.corrections.pop(note_id, None)
@@ -671,16 +667,17 @@ async def security_middleware(request: Request, call_next):
 async def model_health() -> dict[str, Any]:
     services: dict[str, dict[str, Any]] = {
         "vllm": {"ok": False, "url": VLLM_URL},
-        "qwen": {"ok": False, "url": QWEN_VLLM_URL},
+        "qwen": {"ok": False, "url": Q4_URL},
     }
     if local_gpu.enabled:
-        for key, name in [("vllm", MODEL_NAME), ("qwen", QWEN_MODEL_NAME)]:
-            services[key].update(ok=local_gpu.installed(key), models=[name])
+        services["vllm"].update(ok=local_gpu.installed("vllm"), models=[MODEL_NAME])
+        installed = Q4_ENABLED and await local_gpu.basalt_installed()
+        services["qwen"].update(ok=installed, models=[Q4_NAME] if installed else [])
         return services
     async with httpx.AsyncClient(timeout=3) as client:
         responses = await asyncio.gather(
             client.get(f"{VLLM_URL}/models"),
-            client.get(f"{QWEN_VLLM_URL}/models"),
+            client.get(f"{Q4_URL}/models"),
             return_exceptions=True,
         )
     for name, result in zip(("vllm", "qwen"), responses, strict=True):
@@ -918,7 +915,7 @@ def start_postprocess(note_id: str, request: Request, model: str = "auto", mode:
     if batch not in (12, 24, 48) or context not in (0, 6, 12, 24):
         raise HTTPException(400, "교정 구간 설정이 올바르지 않습니다.")
     if model == "auto":
-        model = "q4" if Q4_ENABLED else "fp8"
+        model = "q4"
     if note["summary_status"] in ("queued", "processing"):
         raise HTTPException(409, "요약이 끝난 뒤 교정해 주세요.")
     selected = selected_model(model, mode, request)

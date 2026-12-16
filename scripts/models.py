@@ -26,7 +26,7 @@ def fetch(key, offline):
             url = f"https://huggingface.co/{spec['repo']}/resolve/{spec['revision']}/{quote(name)}"
             part = path.with_name(path.name + '.part')
             print('Downloading', path.name, flush=True)
-            subprocess.run(['wget', '-q', '-c', '-T', '45', '-t', '4', '-O', str(part), url], check=True)
+            subprocess.run(['wget', '--progress=dot:giga', '-c', '-T', '45', '-t', '4', '-O', str(part), url], check=True)
             try:
                 verify(part, digest)
             except RuntimeError:
@@ -61,11 +61,11 @@ def prepare_draft(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--qwen', action='store_true', help='Only install optional Qwen4 FP8')
+    parser.add_argument('--basalt', action='store_true', help='Only install the Basalt NVFP4 pack')
     parser.add_argument('--offline', action='store_true', help='Verify existing files locally')
     args = parser.parse_args()
-    if args.qwen:
-        fetch('qwen', args.offline)
+    if args.basalt:
+        fetch('basalt', args.offline)
     else:
         fetch('moss', args.offline)
         prepare_draft(fetch('draft', args.offline))

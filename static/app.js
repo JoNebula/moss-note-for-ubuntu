@@ -1,5 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
-let localDefault = "fp8";
+let localDefault = "q4";
 const state = { notes: [], current: null, saveTimer: null, pollTimer: null, transcriptView: "edited" };
 const colors = ["#17ad6d", "#e49a3d", "#6878df", "#db667a", "#2ca5b7", "#9c67c5"];
 
@@ -128,8 +128,8 @@ function showModes(mode) {
   $("#ai-disclosure").classList.toggle("external", external);
   $("#ai-disclosure").textContent = external ?
     `${aiServices[provider]}에 전사 텍스트·앞뒤 문맥·화자 ID·지정 용어를 전송합니다. 오디오는 전송하지 않습니다. 계정 사용량이 차감될 수 있습니다.` +
-    (provider === "gemini" ? " 최초 인증은 앱 메뉴에서 MOSS Note 우클릭 → Gemini 로그인." : "") :
-    provider === "q4" ? "로컬 · Basalt의 Qwen4 35B-A3B NVFP4를 사용합니다." : "로컬 · Qwen4 35B-A3B FP8을 불러옵니다.";
+    (provider === "gemini" ? " 최초 사용 전 터미널에서 Gemini CLI에 로그인하세요." : "") :
+    provider ? "로컬 · Basalt의 Qwen4 35B-A3B NVFP4를 사용합니다." : "Basalt를 설정하거나 외부 CLI를 직접 선택하세요.";
 }
 $("#ai-model").addEventListener("change", () => showModes());
 
@@ -148,8 +148,7 @@ function renderCorrection() {
     if (options.dataset.note !== note.id) $("#auto-summary").checked = note.auto_action === "correct_summary";
     options.dataset.note = note.id;
     const saved = note.correction_provider;
-    $("#ai-model").value = (running || status === "error") && saved ? saved : localDefault;
-    if (!saved && note.correction_model?.includes("FP8") && running) $("#ai-model").value = "fp8";
+    $("#ai-model").value = (running || status === "error") && saved && aiServices[saved] ? saved : localDefault;
     $("#ai-batch").value = note.correction_batch || 48;
     $("#ai-context").value = note.correction_context ?? 12;
     if (summarizing) $("#ai-model").value = note.summary_provider;
@@ -192,7 +191,7 @@ function renderCorrection() {
       live?.remaining == null ? "남은 시간 계산 중" : `예상 남은 시간 ${clock(live.remaining)}`;
   } else if (status === "done") {
     button.textContent = "다시 교정";
-    copy.textContent = `${note.correction_model || "Qwen4-35B-A3B-FP8"}가 ${note.correction_changes || 0}개 발화를 수정했습니다. 변경 비교에서 원문과 확인할 수 있습니다.`;
+    copy.textContent = `${note.correction_model || "Qwen4-35B-A3B-NVFP4"}가 ${note.correction_changes || 0}개 발화를 수정했습니다. 변경 비교에서 원문과 확인할 수 있습니다.`;
   } else if (status === "error") {
     button.textContent = "다시 시도";
     copy.textContent = `교정 실패: ${note.correction_error || "선택한 모델의 상태를 확인해 주세요."}`;
@@ -452,6 +451,7 @@ $("#sum-download").onclick = () => {
 
 $("#start-summary").onclick = async () => {
   const model = $("#ai-model").value;
+  if (!model) return toast("AI 모델을 선택하세요.", true);
   const service = aiServices[model];
   const source = state.transcriptView === "edited" ? "edited" : "corrected";
   if (service && !confirm(`${service}에 선택한 전사본의 텍스트와 화자 ID를 전송해 요약할까요? 오디오는 전송되지 않으며 계정 사용량이 차감될 수 있습니다.`)) return;
@@ -499,6 +499,7 @@ $("#start-correction").addEventListener("click", async () => {
   if (!state.current) return;
   try {
     const model = $("#ai-model").value;
+    if (!model) return toast("AI 모델을 선택하세요.", true);
     const service = aiServices[model];
     const summarize = $("#auto-summary").checked;
     if (service && !window.confirm(`${service}의 CLI로 이 노트의 전사 내용과 지정 용어를 보내 ${summarize ? "교정하고 요약" : "교정"}할까요?\n오디오 파일은 전송되지 않습니다. 계정 사용량이 차감될 수 있습니다.`)) return;
@@ -523,6 +524,7 @@ $("#upload-form").addEventListener("submit", async event => {
   button.firstChild.textContent = "업로드 중… ";
   try {
     const provider = $("#upload-model").value;
+    if (!provider && $("#upload-action").value !== "none") throw new Error("AI 모델을 선택하세요.");
     const service = $("#upload-action").value !== "none" && aiServices[provider];
     if (service && !confirm(`전사가 끝나면 ${service}에 전사 텍스트와 화자 ID를 보내 선택한 자동 작업을 실행합니다. 교정 시 지정 용어도 전송됩니다. 계정 사용량이 차감될 수 있습니다. 계속할까요?`)) return;
     const note = await api("/api/notes", { method: "POST", body: new FormData(event.target), headers:service ? {"X-Moss-External":provider} : {} });
@@ -601,18 +603,20 @@ async function checkHealth() {
     const qwen = health.qwen?.ok;
     element.className = `server-state ${online ? "online" : "offline"}`;
     element.querySelector("b").textContent = health.local_state || (online ? "MOSS 준비됨" : "전사 모델 확인 중");
-    localDefault = health.q4_enabled ? "q4" : "fp8";
-    for (const id of ["ai-model","upload-model"]) {
+    localDefault = health.q4_enabled && qwen ? "q4" : "";
+    for (const id of ["ai-model", "upload-model"]) {
       const select = document.getElementById(id);
       const q4 = select.querySelector('option[value="q4"]');
-      q4.disabled = !health.q4_enabled;
-      if (select.value === "q4" && q4.disabled && !select.closest("fieldset:disabled")) {
+      q4.disabled = !health.q4_enabled || !qwen;
+      q4.textContent = q4.disabled ? "Basalt Q4 · 설정 필요" : "Qwen4 · NVFP4 (Basalt)";
+      // Never select an external service automatically.
+      if (select.value === "q4" && q4.disabled || !select.value && !q4.disabled) {
         select.value = localDefault;
         if (id === "ai-model") showModes();
         else uploadOptions();
       }
     }
-    const available = [health.q4_enabled && "Q4", qwen && "FP8", ...health.cli_models].filter(Boolean);
+    const available = [health.q4_enabled && qwen && "Basalt Q4", ...health.cli_models].filter(Boolean);
     element.querySelector("small").textContent = available.join(" · ") || "전사 전용 · 요약 모델 미설치";
   } catch (_) {
     element.className = "server-state offline";

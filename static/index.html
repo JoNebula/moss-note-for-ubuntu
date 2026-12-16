@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f5f7f2" />
     <title>MOSS Note</title>
     <link rel="icon" href="/moss-note.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=summary4" />
+    <link rel="stylesheet" href="/styles.css?v=basalt1" />
   </head>
   <body>
     <div class="app-shell">
@@ -97,8 +97,7 @@
                   <div class="ai-options-grid">
                     <label>AI 모델<select id="ai-model">
                       <optgroup label="이 컴퓨터">
-                        <option value="q4">Qwen4 · Q4 (Basalt)</option>
-                        <option value="fp8">Qwen4 · FP8</option>
+                        <option value="q4">Qwen4 · NVFP4 (Basalt)</option>
                       </optgroup>
                       <optgroup label="외부 CLI">
                         <option value="codex">GPT-6.2-Sol · Codex</option>
@@ -183,6 +182,6 @@
     </dialog>
 
     <div class="toast" id="toast" role="status"></div>
-    <script src="/app.js?v=summary4" defer></script>
+    <script src="/app.js?v=basalt1" defer></script>
   </body>
 </html>

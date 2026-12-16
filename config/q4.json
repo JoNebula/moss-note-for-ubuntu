@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "../models/Qwen4-35B-A3B-NVFP4.basalt",
+      "alias": "Qwen4-35B-A3B-NVFP4",
+      "gpu": 0,
+      "kv": "int8",
+      "max-context": 65536,
+      "max-running": 1,
+      "vram-reserve-mib": 2560,
+      "ram-reserve-mib": 16384,
+      "ple-io": "ram",
+      "drafter": "dflash2",
+      "spec": 8,
+      "suffix-draft": 3
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 18081
+  }
+}

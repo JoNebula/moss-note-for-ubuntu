@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unit=local-basalt@q4.service
+version=basalt-v0.8.0-linux-x64
+archive=".tools/$version.tar.gz"
+dest=".tools/$version"
+digest=f398fc998b1d54136c400684607c6e0ee2bb2c4169f179c700976c7da0da85bd
+if [[ ${1:-} != --files-only ]]; then
+    state=$(systemctl --user show "$unit" --property=LoadState --value)
+    case "$state" in
+        loaded) echo "Reusing $unit. Check its port and model alias in MODELS.md."; exit 0 ;;
+        not-found) ;;
+        *) echo "Cannot install $unit (LoadState=$state)" >&2; exit 1 ;;
+    esac
+fi
+[[ -e .venv-vllm/lib/python3.12/site-packages/nvidia/cu13/lib/libcublas.so.13 ]] || {
+    echo 'Run ./scripts/setup.sh first to install CUDA 13 libraries.' >&2; exit 1;
+}
+mkdir -p .tools
+if [[ ! -f "$archive" ]]; then
+    wget -c -O "$archive.part" "https://github.com/jesdga95/basalt/releases/download/v0.8.0/$version.tar.gz"
+    mv "$archive.part" "$archive"
+fi
+echo "$digest  $archive" | sha256sum -c -
+tar -xzf "$archive" -C .tools
+(cd "$dest" && uv sync --frozen --python 3.12)
+.venv/bin/python scripts/models.py --basalt
+if [[ ${1:-} == --files-only ]]; then exit 0; fi
+config="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+mkdir -p "$config"
+# Refuse to overwrite any user unit. Quote the path for systemd.
+.venv/bin/python - "$config/$unit" <<'PY'
+from pathlib import Path
+import sys
+root = str(Path.cwd()).replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%').replace('$', '$$')
+if '\n' in root or '\r' in root:
+    raise ValueError("Unsupported directory name")
+with Path(sys.argv[1]).open('x') as f:
+    f.write('[Unit]\nDescription=MOSS Note Basalt Q4\n[Service]\n')
+    f.write(f'ExecStart="{root}/scripts/run-basalt"\n')
+    f.write('TimeoutStopSec=40\nKillMode=mixed\n')
+PY
+systemctl --user daemon-reload
+echo "Installed $unit for on-demand use. Set MOSS_Q4=1 in .env."

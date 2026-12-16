@@ -1,5 +1,5 @@
 import asyncio, os, signal
-from app.gpu_space import reserve
+from app.gpu_space import reserve, run, UNIT
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 import httpx
@@ -8,10 +8,21 @@ root=Path(__file__).resolve().parents[1]
 enabled=os.getenv('MOSS_LOCAL')=='1'
 lock=asyncio.Lock()
 state=''
-names={'vllm':'MOSS','qwen':'Qwen4'}
+names = {'vllm': 'MOSS'}
+
+
 def installed(key):
-    folder=root/'models'/('MOSS-Transcribe-Diarize' if key=='vllm' else 'Qwen4-35B-A3B-FP8')
-    return (root/'.venv-vllm/bin/vllm').exists() and len(list(folder.glob('*.safetensors')))==(1 if key=='vllm' else 33)
+    folder = root / 'models' / 'MOSS-Transcribe-Diarize'
+    return key == 'vllm' and (root / '.venv-vllm/bin/vllm').exists() and len(list(folder.glob('*.safetensors'))) == 1
+
+
+async def basalt_installed():
+    try:
+        code, state = await run("systemctl", "--user", "show", UNIT, "--property=LoadState", "--value")
+    except OSError:
+        return False
+    return code == 0 and state == "loaded"
+
 
 @asynccontextmanager
 async def use(key, url, name):
@@ -74,11 +85,10 @@ async def serve(key, url, name):
 
 @asynccontextmanager
 async def basalt(url, name):
-    from app.gpu_space import run, UNIT
     command = ("systemctl", "--user")
     started = (await run(*command, "is-active", "--quiet", UNIT))[0] != 0
     if started and (await run(*command, "start", UNIT))[0]:
-        raise RuntimeError("Basalt Q4를 시작하지 못했습니다. FP8로 다시 시도하세요.")
+        raise RuntimeError("Basalt Q4를 시작하지 못했습니다. scripts/setup-basalt 및 서비스 로그를 확인하세요.")
     try:
         async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
             for _ in range(120):
@@ -89,10 +99,10 @@ async def basalt(url, name):
                 except httpx.HTTPError:
                     pass
                 if (await run(*command, "is-active", "--quiet", UNIT))[0]:
-                    raise RuntimeError("Basalt Q4가 종료되었습니다. FP8로 다시 시도하세요.")
+                    raise RuntimeError("Basalt Q4가 종료되었습니다. scripts/setup-basalt 및 서비스 로그를 확인하세요.")
                 await asyncio.sleep(1)
             else:
-                raise RuntimeError("Basalt Q4 준비 시간 초과. FP8로 다시 시도하세요.")
+                raise RuntimeError("Basalt Q4 준비 시간 초과. scripts/setup-basalt 및 서비스 로그를 확인하세요.")
         yield
     finally:
         if started:
